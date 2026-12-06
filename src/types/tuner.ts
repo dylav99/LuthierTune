@@ -29,6 +29,41 @@ export interface TuningPreset {
   isCustom?: boolean;
 }
 
+export type GuitarStyleId =
+  | 'dreadnought'
+  | 'classical'
+  | 'twelve-string'
+  | 'parlor'
+  | 'resonator'
+  | 'archtop';
+
+export type FretboardOverlayMode = 'fingers' | 'notes' | 'intervals';
+
+export interface GuitarStyleSpec {
+  id: GuitarStyleId;
+  name: string;
+  subtitle: string;
+  woodTone: string;
+  fretboardBg: string;
+  fretboardBorder: string;
+  inlayStyle: 'dots' | 'none' | 'diamonds' | 'blocks';
+  stringMaterial: 'bronze' | 'nylon' | 'steel' | 'nickel';
+  isDoubleCourse?: boolean;
+  nutLabel: string;
+}
+
+export interface ChordVoicing {
+  id: string;
+  name: string;
+  category: 'Beginner Open' | 'Minor & 7th' | 'Barre & Intermediate' | 'AI Suggested';
+  difficulty: 'Beginner' | 'Intermediate';
+  /** Length matches string count; -1 = muted (X), 0 = open (O), 1..15 = fret */
+  frets: number[];
+  /** 0 = open/muted, 1 = index, 2 = middle, 3 = ring, 4 = pinky */
+  fingers: number[];
+  strumNote: string;
+}
+
 export interface TunerSettings {
   a4Reference: number; // 415 - 466 Hz, default 440
   capoFret: number; // 0 - 12
@@ -38,6 +73,7 @@ export interface TunerSettings {
   meterStyle: MeterStyle;
   notation: NotationStyle;
   temperament: TemperamentId;
+  guitarStyle: GuitarStyleId;
   rawAudioInput: boolean; // disables browser AGC/NS/EC for pure acoustic harmonics
   inTuneChime: boolean;
   showFrequency: boolean;

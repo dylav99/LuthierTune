@@ -128,6 +128,7 @@ export const DEFAULT_TUNER_SETTINGS: TunerSettings = {
   meterStyle: 'needle',
   notation: 'sharps',
   temperament: 'equal',
+  guitarStyle: 'dreadnought',
   rawAudioInput: true,
   inTuneChime: true,
   showFrequency: true,

@@ -2,16 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Mic, MicOff } from 'lucide-react';
 import { referenceTonePlayer } from './audio/toneGenerator';
 import { AcousticSpectrumTray } from './components/AcousticSpectrumTray';
+import { AiGuitarTutor } from './components/AiGuitarTutor';
 import { ControlSidebar } from './components/ControlSidebar';
 import { HeadstockStringRack } from './components/HeadstockStringRack';
 import { TunerMeter } from './components/TunerMeter';
+import { VirtualFretboard } from './components/VirtualFretboard';
+import { BEGINNER_CHORDS } from './data/guitarStyles';
 import { BUILTIN_TUNINGS, DEFAULT_TUNER_SETTINGS } from './data/tuningPresets';
 import { useAudioTuner } from './hooks/useAudioTuner';
 import { usePersistentState } from './hooks/usePersistentState';
-import { GuitarStringConfig, TunerSettings, TuningPreset } from './types/tuner';
+import { ChordVoicing, GuitarStringConfig, TunerSettings, TuningPreset } from './types/tuner';
 import { formatNoteName, matchFrequencyChromatic, matchFrequencyToStrings } from './utils/musicTheory';
 
-type WorkspaceView = 'all' | 'strings' | 'calibration' | 'signal';
+type WorkspaceView = 'studio' | 'tuner' | 'fretboard' | 'tutor';
 
 export default function App() {
   const [settings, setSettings] = usePersistentState<TunerSettings>(
@@ -31,11 +34,16 @@ export default function App() {
     BUILTIN_TUNINGS[0].strings
   );
 
-  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('all');
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('studio');
   const [lockedStringIndex, setLockedStringIndex] = useState<number | null>(null);
   const [isEditMode, setIsEditMode] = useState(false);
   const [tunedStringIndices, setTunedStringIndices] = useState<Set<number>>(new Set());
   const [centHistory, setCentHistory] = useState<number[]>([]);
+  const [selectedChord, setSelectedChord] = useState<ChordVoicing | null>(BEGINNER_CHORDS[2]); // Default C Major
+  const [tutorPromptRequest, setTutorPromptRequest] = useState<{
+    id: number;
+    prompt: string;
+  } | null>(null);
 
   const allPresets = useMemo(
     () => [...BUILTIN_TUNINGS, ...customPresets],
@@ -212,6 +220,16 @@ export default function App() {
     setTunedStringIndices(new Set());
   };
 
+  const handleAskTutorAboutChord = (chordName: string) => {
+    setTutorPromptRequest({
+      id: Date.now(),
+      prompt: `Teach me how to finger and play ${chordName} cleanly as a beginner, including common buzz mistakes to avoid.`,
+    });
+    if (workspaceView === 'fretboard' || workspaceView === 'tuner') {
+      setWorkspaceView('tutor');
+    }
+  };
+
   const activePreset = allPresets.find((p) => p.id === activePresetId);
   const isDirtyCustom = Boolean(
     activePreset &&
@@ -224,17 +242,21 @@ export default function App() {
     setTunedStringIndices(new Set());
   }, [settings.capoFret]);
 
+  const showTunerWorkspace = workspaceView === 'studio' || workspaceView === 'tuner';
+  const showFretboard = workspaceView === 'studio' || workspaceView === 'fretboard' || workspaceView === 'tutor';
+  const showTutor = workspaceView === 'studio' || workspaceView === 'tutor';
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#0B0E14] dark:text-slate-100">
       {/* Strict 3-Zone Top Navigation Bar */}
-      <header className="border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#0B0E14]/90 backdrop-blur-xs sticky top-0 z-20">
+      <header className="border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-[#0B0E14]/90 backdrop-blur-xs sticky top-0 z-30">
         <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-8">
           {/* Zone 1: Single text wordmark */}
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
-              setWorkspaceView('all');
+              setWorkspaceView('studio');
             }}
             className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0"
           >
@@ -244,14 +266,14 @@ export default function App() {
           {/* Zone 2: Clean single-line text navigation links */}
           <nav
             aria-label="Tuner workspace views"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-400"
+            className="flex items-center gap-4 sm:gap-6 text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 overflow-x-auto"
           >
             {(
               [
-                { id: 'all', label: 'Studio Console' },
-                { id: 'strings', label: 'Strings & Capo' },
-                { id: 'calibration', label: 'Calibration' },
-                { id: 'signal', label: 'Microphone' },
+                { id: 'studio', label: 'Studio' },
+                { id: 'tuner', label: 'Tuner' },
+                { id: 'fretboard', label: 'Fretboard' },
+                { id: 'tutor', label: 'AI Tutor' },
               ] as Array<{ id: WorkspaceView; label: string }>
             ).map((item) => (
               <button
@@ -274,7 +296,7 @@ export default function App() {
             <button
               type="button"
               onClick={isListening ? stopListening : startListening}
-              className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isListening
                   ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/40 hover:bg-rose-500/25'
                   : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
@@ -283,12 +305,14 @@ export default function App() {
               {isListening ? (
                 <>
                   <MicOff className="w-3.5 h-3.5" />
-                  Stop Microphone
+                  <span className="hidden sm:inline">Stop Microphone</span>
+                  <span className="sm:hidden">Stop Mic</span>
                 </>
               ) : (
                 <>
                   <Mic className="w-3.5 h-3.5" />
-                  Start Microphone
+                  <span className="hidden sm:inline">Start Microphone</span>
+                  <span className="sm:hidden">Start Mic</span>
                 </>
               )}
             </button>
@@ -296,114 +320,152 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Split Instrument Console */}
-      <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-6 flex flex-col lg:flex-row gap-6 items-start">
-        {/* Left Customization & Calibration Console */}
-        <ControlSidebar
-          settings={settings}
-          onUpdateSettings={updateSetting}
-          allPresets={allPresets}
-          activePresetId={activePresetId}
-          isDirtyCustom={isDirtyCustom}
-          onSelectPreset={handleSelectPreset}
-          onSaveCustomPreset={handleSaveCustomPreset}
-          onDeleteCustomPreset={handleDeleteCustomPreset}
-          devices={devices}
-          activeSection={workspaceView}
-        />
+      <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 py-6 flex flex-col gap-6">
+        {/* Error Banner if mic blocked / unavailable */}
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-3 p-4 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-sm"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
 
-        {/* Primary Tuner Viewport Stage */}
-        <section className="flex-1 w-full min-w-0 flex flex-col gap-6">
-          {/* Error Banner if mic blocked / unavailable */}
-          {error && (
-            <div
-              role="alert"
-              className="flex items-start gap-3 p-4 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-sm"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {/* Focal Anchor: Precision Pitch Meter Card */}
-          <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111621]">
-            {/* Compact Telemetry Summary Line */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  {settings.chromaticMode && lockedStringIndex === null
-                    ? 'Chromatic Tuner'
-                    : activePreset?.name ?? 'Custom Tuning'}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">
-                  A4 = {settings.a4Reference.toFixed(1)} Hz
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {settings.chromaticMode && lockedStringIndex === null
-                    ? '12-Tone Chromatic'
-                    : settings.temperament === 'equal'
-                    ? 'Equal Temperament'
-                    : settings.temperament === 'acoustic-sweetened'
-                    ? 'Acoustic Sweetened'
-                    : 'Custom Cent Offsets'}
-                </span>
-              </div>
-              <div className="font-mono tabular-nums">
-                Tuned {tunedStringIndices.size}/{currentStrings.length}
-              </div>
-            </div>
-
-            <TunerMeter
-              isListening={isListening}
-              detectedFrequency={frame.smoothedFrequency}
-              match={activeMatch}
-              meterStyle={settings.meterStyle}
-              toleranceCents={settings.toleranceCents}
-              notation={settings.notation}
-              showFrequency={settings.showFrequency}
-              onStartMic={startListening}
-              centHistory={centHistory}
+        {/* Tuner Console Section */}
+        {showTunerWorkspace && (
+          <div className="flex flex-col lg:flex-row gap-6 items-start">
+            {/* Left Customization & Calibration Console */}
+            <ControlSidebar
+              settings={settings}
+              onUpdateSettings={updateSetting}
+              allPresets={allPresets}
+              activePresetId={activePresetId}
+              isDirtyCustom={isDirtyCustom}
+              onSelectPreset={handleSelectPreset}
+              onSaveCustomPreset={handleSaveCustomPreset}
+              onDeleteCustomPreset={handleDeleteCustomPreset}
+              devices={devices}
+              activeSection="all"
             />
 
-            {settings.showSpectrum && (
-              <AcousticSpectrumTray
-                isListening={isListening}
-                waveform={frame.waveform}
-                spectrum={frame.spectrum}
-                rmsDb={frame.rmsDb}
-                noiseGateDb={settings.noiseGateDb}
-                clarity={frame.clarity}
-                sampleRate={sampleRate}
-              />
-            )}
-          </div>
+            {/* Primary Tuner Viewport Stage */}
+            <section className="flex-1 w-full min-w-0 flex flex-col gap-6">
+              {/* Focal Anchor: Precision Pitch Meter Card */}
+              <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111621]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-4 mb-4 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {settings.chromaticMode && lockedStringIndex === null
+                        ? 'Chromatic Tuner'
+                        : activePreset?.name ?? 'Custom Tuning'}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-mono tabular-nums">
+                      A4 = {settings.a4Reference.toFixed(1)} Hz
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {settings.chromaticMode && lockedStringIndex === null
+                        ? '12-Tone Chromatic'
+                        : settings.temperament === 'equal'
+                        ? 'Equal Temperament'
+                        : settings.temperament === 'acoustic-sweetened'
+                        ? 'Acoustic Sweetened'
+                        : 'Custom Cent Offsets'}
+                    </span>
+                  </div>
+                  <div className="font-mono tabular-nums">
+                    Tuned {tunedStringIndices.size}/{currentStrings.length}
+                  </div>
+                </div>
 
-          {/* Interactive Acoustic Headstock / String Rack */}
-          <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111621]">
-            <HeadstockStringRack
-              strings={currentStrings}
-              capoFret={settings.capoFret}
-              a4Reference={settings.a4Reference}
-              notation={settings.notation}
-              temperament={settings.temperament}
-              activeStringIndex={activeMatch?.stringIndex ?? null}
-              lockedStringIndex={lockedStringIndex}
-              tunedStringIndices={tunedStringIndices}
-              isEditMode={isEditMode}
-              onToggleEditMode={() => setIsEditMode((v) => !v)}
-              onSelectString={handleSelectString}
-              onClearLock={() => setLockedStringIndex(null)}
-              onPlayReference={(freq) => referenceTonePlayer.playPluckedNote(freq)}
-              onChangeStringMidi={handleChangeStringMidi}
-              onChangeStringCentOffset={handleChangeStringCentOffset}
-              onAddString={handleAddString}
-              onRemoveString={handleRemoveString}
-              onResetTuned={() => setTunedStringIndices(new Set())}
-            />
+                <TunerMeter
+                  isListening={isListening}
+                  detectedFrequency={frame.smoothedFrequency}
+                  match={activeMatch}
+                  meterStyle={settings.meterStyle}
+                  toleranceCents={settings.toleranceCents}
+                  notation={settings.notation}
+                  showFrequency={settings.showFrequency}
+                  onStartMic={startListening}
+                  centHistory={centHistory}
+                />
+
+                {settings.showSpectrum && (
+                  <AcousticSpectrumTray
+                    isListening={isListening}
+                    waveform={frame.waveform}
+                    spectrum={frame.spectrum}
+                    rmsDb={frame.rmsDb}
+                    noiseGateDb={settings.noiseGateDb}
+                    clarity={frame.clarity}
+                    sampleRate={sampleRate}
+                  />
+                )}
+              </div>
+
+              {/* Interactive Acoustic Headstock / String Rack */}
+              <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111621]">
+                <HeadstockStringRack
+                  strings={currentStrings}
+                  capoFret={settings.capoFret}
+                  a4Reference={settings.a4Reference}
+                  notation={settings.notation}
+                  temperament={settings.temperament}
+                  activeStringIndex={activeMatch?.stringIndex ?? null}
+                  lockedStringIndex={lockedStringIndex}
+                  tunedStringIndices={tunedStringIndices}
+                  isEditMode={isEditMode}
+                  onToggleEditMode={() => setIsEditMode((v) => !v)}
+                  onSelectString={handleSelectString}
+                  onClearLock={() => setLockedStringIndex(null)}
+                  onPlayReference={(freq) =>
+                    referenceTonePlayer.playPluckedNote(freq, 2.4, settings.guitarStyle)
+                  }
+                  onChangeStringMidi={handleChangeStringMidi}
+                  onChangeStringCentOffset={handleChangeStringCentOffset}
+                  onAddString={handleAddString}
+                  onRemoveString={handleRemoveString}
+                  onResetTuned={() => setTunedStringIndices(new Set())}
+                />
+              </div>
+            </section>
           </div>
-        </section>
+        )}
+
+        {/* Virtual Fretboard & Guitar Styles */}
+        {showFretboard && (
+          <VirtualFretboard
+            strings={currentStrings}
+            capoFret={settings.capoFret}
+            a4Reference={settings.a4Reference}
+            notation={settings.notation}
+            temperament={settings.temperament}
+            guitarStyle={settings.guitarStyle}
+            selectedChord={selectedChord}
+            onSelectChord={setSelectedChord}
+            onChangeGuitarStyle={(style) => updateSetting('guitarStyle', style)}
+            isListening={isListening}
+            detectedFrequency={frame.smoothedFrequency}
+            toleranceCents={settings.toleranceCents}
+            onAskTutorAboutChord={handleAskTutorAboutChord}
+          />
+        )}
+
+        {/* AI Guitar Tutor */}
+        {showTutor && (
+          <AiGuitarTutor
+            strings={currentStrings}
+            tuningName={activePreset?.name ?? 'Custom Tuning'}
+            capoFret={settings.capoFret}
+            notation={settings.notation}
+            guitarStyle={settings.guitarStyle}
+            selectedChord={selectedChord}
+            onApplyChordToFretboard={(chord) => setSelectedChord(chord)}
+            externalPromptRequest={tutorPromptRequest}
+          />
+        )}
       </main>
     </div>
   );
