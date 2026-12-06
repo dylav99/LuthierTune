@@ -1,0 +1,6 @@
+{
+  "name": "LuthierTune — Customizable Acoustic Guitar Tuner",
+  "description": "Precision microphone-based acoustic guitar tuner with customizable tunings, virtual capo, A4 calibration, sweetened temperaments, and multiple studio meter modes.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
